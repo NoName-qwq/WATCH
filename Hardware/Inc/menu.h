@@ -28,8 +28,8 @@ typedef enum{
 }MENU_Type;
 
 typedef enum{
-    MENU_FONT_SIZE_LITTLE = 0,
-    MENU_FONT_SIZE_MEDIUM,
+    MENU_FONT_SIZE_LITTLE = 6,
+    MENU_FONT_SIZE_MEDIUM = 8,
 }MENU_FONT_SIZE;
 
 typedef struct{
@@ -76,7 +76,9 @@ void MENU_RunMainMenu();
 void MENU_RunToolsMenu();
 void MENU_RunSettingMenu();
 
+
 void MENU_RunLEDONMenu();
-void MENU_RunLEDOFFMenu();
+void MENU_RunDisplayModeMenu();
+void MENU_RunOLEDContrastMenu();
 
 #endif

@@ -1,13 +1,8 @@
 #include "menu.h"
 #include "key_driver.h"
-#include "main.h"
 #include "oled.h"
-#include "stm32f1xx.h"
-#include "stm32f1xx_hal_def.h"
-#include "stm32f1xx_hal_gpio.h"
+#include "oled_driver.h"
 #include <stdint.h>
-#include <string.h>
-
 
 /*
  * 当前系统状态
@@ -33,6 +28,7 @@ uint8_t Check_Cursor(CURSOR cursor){
     }
 }
 
+int Last_OLED_Contrast = 128,OLED_Contrast = 128;
 
 void MENU_RunMenu(MENU_OptionTypeDef *optionlist){ 
     uint8_t max_option= 0;
@@ -68,6 +64,11 @@ void MENU_RunMenu(MENU_OptionTypeDef *optionlist){
                         break;
                     case MENU_TOGGLE:
                         *optionlist[cursor].toggle ^= 1;
+                        /* 如果功能不为空则执行功能,否则返回 */
+                        if (optionlist[cursor].func != NULL)
+                            optionlist[cursor].func(); // 执行选中选项的功能函数
+                        else
+                            return;
                         break;
                     case MENU_VALUE:
                         menu_state = MENU_STATE_EDIT;
@@ -76,7 +77,7 @@ void MENU_RunMenu(MENU_OptionTypeDef *optionlist){
                         return;
                 }
             }else if (Check_Cursor(BACK)) {
-                return;
+                    return;
             }
         }else if (menu_state == MENU_STATE_EDIT) {
             if (Check_Cursor(CURSOR_UP) || Check_Cursor(CURSOR_UPP)) {
@@ -89,8 +90,17 @@ void MENU_RunMenu(MENU_OptionTypeDef *optionlist){
                 if (*optionlist[cursor].value <= optionlist[cursor].min) {
                     *optionlist[cursor].value = optionlist[cursor].min;
                 }
-            }else if (Check_Cursor(ENTER) || Check_Cursor(BACK)) {
+            }else if (Check_Cursor(ENTER)) {
+                Last_OLED_Contrast = OLED_Contrast;
+                /* 如果功能不为空则执行功能,否则返回 */
+                if (optionlist[cursor].func != NULL)
+                    optionlist[cursor].func(); // 执行选中选项的功能函数
+                else
+                    return;
                 menu_state = MENU_STATE_NAV;
+            }else if (Check_Cursor(BACK)) {
+                OLED_Contrast = Last_OLED_Contrast;
+                menu_state = MENU_STATE_NAV;                
             }
         }
 
@@ -109,7 +119,7 @@ void MENU_RunMenu(MENU_OptionTypeDef *optionlist){
         OLED_NewFrame();
         uint8_t FontSize;
         
-        for (uint8_t i = 0; i <= CURSOR_CEILING; i++) {        
+        for (uint8_t i = 0; i <= CURSOR_CEILING && optionlist[window + i].String[0] != ' '; i++) {        
             switch (optionlist[window + i].FontSize) {
                 case MENU_FONT_SIZE_LITTLE: FontSize = 6; break;
                 case MENU_FONT_SIZE_MEDIUM: FontSize = 8; break;
@@ -128,7 +138,18 @@ void MENU_RunMenu(MENU_OptionTypeDef *optionlist){
                     break;
             }
         }
-        OLED_DrawRectangle(0, cursor_y * MENU_LINE_H, MENU_WIDTH, MENU_LINE_H, 0);
+
+        uint8_t len = 0;
+        for (uint8_t i = 0; optionlist[cursor].String[i] != '\0'; i++) {
+            if ((optionlist[cursor].String[i] & 0x80) == 0) {
+                len += optionlist[cursor].FontSize;
+            }else if ((optionlist[cursor].String[i] & 0xF0) == 0xE0) {
+                len += 16;
+                i += 2;
+            }
+        }
+
+        OLED_DrawRectangle(0, cursor_y * MENU_LINE_H, len + MENU_PADDING * 2, MENU_LINE_H, 0);
         OLED_ShowFrame();
 
     }
@@ -147,36 +168,43 @@ void MENU_RunMainMenu(){
     MENU_RunMenu(optionlist);
 }
 
+uint8_t LED_Mode = 0;
 void MENU_RunToolsMenu(){
     static MENU_OptionTypeDef optionlist[]={
         {"<<<",MENU_ACTION,MENU_FONT_SIZE_MEDIUM},                           
-        {"LED ON",MENU_ACTION,MENU_FONT_SIZE_MEDIUM,MENU_RunLEDONMenu},      
-        {"LED OFF",MENU_ACTION,MENU_FONT_SIZE_MEDIUM,MENU_RunLEDOFFMenu},      
+        {"LED",MENU_TOGGLE,MENU_FONT_SIZE_MEDIUM,MENU_RunLEDONMenu,NULL,0,0,0,&LED_Mode},      
         {" "}
     };
     MENU_RunMenu(optionlist);
 }
 
 uint8_t Display_Mode = 0;
-int OLED_Contrast = 128;
 void MENU_RunSettingMenu(){
     static MENU_OptionTypeDef optionlist[]={
         {"<<<",MENU_ACTION,MENU_FONT_SIZE_MEDIUM},
-        {"Display Mode",MENU_TOGGLE,MENU_FONT_SIZE_LITTLE,NULL,NULL,0,0,0,&Display_Mode},
-        {"OLED Contrast",MENU_VALUE,MENU_FONT_SIZE_LITTLE,NULL,&OLED_Contrast,0,255,1,NULL},                        
+        {"Display Mode",MENU_TOGGLE,MENU_FONT_SIZE_LITTLE,MENU_RunDisplayModeMenu,NULL,0,0,0,&Display_Mode},
+        {"OLED Contrast",MENU_VALUE,MENU_FONT_SIZE_LITTLE,MENU_RunOLEDContrastMenu,&OLED_Contrast,0,255,64,NULL},                        
         {" "}
     };
     MENU_RunMenu(optionlist);
 }
 
-void MENU_Setting_DisplayMode(){
-    
-}
-
 void MENU_RunLEDONMenu(){
-    HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, SET);
+    if (LED_Mode == 0) {
+        HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, RESET);
+    }else if (LED_Mode == 1) {
+        HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, SET);
+    }
+}
+void MENU_RunDisplayModeMenu(){
+    if (Display_Mode == 0) {
+        OLED_SetColorMode(OLED_COLOR_NORMAL);
+    }else if (Display_Mode == 1) {
+        OLED_SetColorMode(OLED_COLOR_REVERSED);
+    }
 }
 
-void MENU_RunLEDOFFMenu(){
-    HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, RESET);
+void MENU_RunOLEDContrastMenu(){
+    OLED_Brightness(OLED_Contrast);
 }
+
